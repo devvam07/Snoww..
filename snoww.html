@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Winter Bloom</title>
+<meta name="claude:search" content="An interactive winter scene where snow falls and piles up, and moving the cursor rolls snowballs. Pressing Enter gathers the snow into a bouquet of sunflowers and lilies.">
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:linear-gradient(#0b1530,#263b6b 60%,#7088b8);font-family:'Brush Script MT','Dancing Script',cursive;color:#f2f6ff}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#hint{position:fixed;left:0;right:0;top:calc(9% + env(safe-area-inset-top,0px));text-align:center;font-size:clamp(20px,3.5vw,32px);padding:0 16px;white-space:pre-line;transition:opacity .8s;text-shadow:0 2px 12px #0008;pointer-events:none}
+#go{position:fixed;left:50%;transform:translateX(-50%);top:calc(19% + env(safe-area-inset-top,0px));font:inherit;font-size:22px;color:#14234a;background:#f2f6ff;border:0;border-radius:40px;padding:8px 26px;cursor:pointer;opacity:0;visibility:hidden;transition:opacity 1s,visibility 1s;box-shadow:0 0 30px #cfe0ff99;white-space:nowrap}
+#go.show{opacity:1;visibility:visible}
+#hint.side{top:50%;left:3%;right:auto;width:40%;transform:translateY(-50%);font-size:clamp(24px,3.5vw,44px)}
+.name{font-size:1.3em;white-space:nowrap}
+mark{background:none;color:#ffe566;text-shadow:0 0 12px #ffd83d99,0 2px 8px #000a}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Snowy scene"></canvas>
+<div id="hint">Move your cursor through the snow to roll snowballs</div>
+<button id="go">Press Enter</button>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d'),go=document.getElementById('go'),hint=document.getElementById('hint');
+const rnd=(a,b)=>a+Math.random()*(b-a),TAU=Math.PI*2,STEP=6;
+let W,H,pile=[],flakes=[],balls=[],roll=null,mode='snow',parts=[],T=0,art,fit;
+
+// six-armed flake sprite (only falling snow looks like this)
+const sprite=document.createElement('canvas');sprite.width=sprite.height=64;
+(()=>{const g=sprite.getContext('2d');g.translate(32,32);g.strokeStyle='#fff';g.lineWidth=3.5;g.lineCap='round';
+for(let i=0;i<6;i++){g.beginPath();g.moveTo(0,0);g.lineTo(0,-28);
+for(const [y,l] of [[-12,9],[-20,6]]){g.moveTo(0,y);g.lineTo(-l,y-l);g.moveTo(0,y);g.lineTo(l,y-l);}
+g.stroke();g.rotate(TAU/6);}})();
+
+const newFlake=top=>({x:rnd(0,W),y:top?rnd(-60,-10):rnd(0,H*.8),s:rnd(7,22),a:rnd(0,TAU),p:rnd(0,TAU)});
+let words=null;
+function reset(){words=null;hint.classList.remove('side');mode='snow';balls=[];roll=null;parts=[];T=performance.now();
+pile=Array.from({length:Math.ceil(W/STEP)+1},(_,i)=>24+Math.sin(i/11)*9+Math.sin(i/4)*3);
+flakes=Array.from({length:Math.min(280,W*H/3500|0)},()=>newFlake(false));
+go.classList.remove('show');hint.textContent='Move your cursor through the snow to roll snowballs';hint.style.transition='';hint.style.opacity=1;}
+function resize(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;x.setTransform(d,0,0,d,0,0);fit=Math.min(W/800,H/900);reset();}
+// bouquet size and position: right side on wide screens, centred on tall ones
+function lay(){const wide=W>H*1.1,s=wide?Math.min(W*.55/800,H/900):fit;return [s,W*(wide?.71:.5)-400*s,H/2-450*s+H*.02];}
+const surface=px=>H-(pile[Math.max(0,Math.min(pile.length-1,Math.round(px/STEP)))]||0);
+
+/* snowballs */
+let last=null;
+cv.addEventListener('pointermove',e=>{if(mode!=='snow')return;
+const px=e.clientX,py=e.clientY,d=last?Math.hypot(px-last.x,py-last.y):0;last={x:px,y:py};
+if(py>surface(px)-45){
+ if(!roll){roll={x:px,y:surface(px),r:6,a:0,v:0};balls.push(roll);if(balls.length>14)balls.shift();}
+ roll.a+=(px-roll.x)/roll.r;roll.x=px;roll.r=Math.min(55,roll.r+d*4/(roll.r*roll.r)*2+d*.012);
+ const i=Math.round(px/STEP);for(let k=-3;k<=3;k++)if(pile[i+k]>10)pile[i+k]-=Math.min(2,d*.08);
+}else if(py<surface(px)-90&&roll){roll.y=py;roll=null;}});
+cv.addEventListener('pointerup',()=>roll=null);
+
+/* bouquet art, drawn once on an 800x900 canvas */
+function makeArt(){const c=document.createElement('canvas');c.width=800;c.height=900;const g=c.getContext('2d');g.lineCap='round';
+const at=(px,py,rot,f)=>{g.save();g.translate(px,py);g.rotate(rot);f();g.restore();};
+const shade=(b,y=4,col='#1a0c0866')=>{g.shadowColor=col;g.shadowBlur=b;g.shadowOffsetY=y;};
+const line=(col,w,x1,y1,cx,cy,x2,y2)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(x1,y1);g.quadraticCurveTo(cx,cy,x2,y2);g.stroke();};
+const dot=(col,a,b,r)=>{g.fillStyle=col;g.beginPath();g.arc(a,b,r,0,TAU);g.fill();};
+// pointed, curved petal or leaf with veins and a lit side
+const petal=(len,w,stops,vein,bend=rnd(-10,10))=>{const gr=g.createLinearGradient(0,0,bend,-len);stops.forEach((s,i)=>gr.addColorStop(i/(stops.length-1),s));
+ g.fillStyle=gr;shade(9);g.beginPath();g.moveTo(0,0);g.bezierCurveTo(-w,-len*.25,-w*.8,-len*.7,bend,-len);g.bezierCurveTo(w*.8,-len*.7,w,-len*.25,0,0);g.fill();g.shadowColor='transparent';
+ g.save();g.clip();g.fillStyle='#ffffff22';g.fillRect(0,-len,w,len);
+ for(const k of [-.45,-.2,0,.2,.45])line(vein,k?1:2.5,0,0,w*k*1.5,-len*.5,bend,-len*(k?.88:.97));g.restore();};
+// soft heap of settled snow
+const snow=(px,py,w)=>{shade(5,3,'#31477a88');for(let i=0;i<9;i++){const dx=rnd(-w,w),r=w*rnd(.22,.45)*(1-Math.abs(dx)/w*.5),a=px+dx,b=py+rnd(-3,3)+dx*dx/w*.25;
+ const s=g.createRadialGradient(a-r*.3,b-r*.5,0,a,b,r);s.addColorStop(0,'#fff');s.addColorStop(.75,'#eef4ff');s.addColorStop(1,'#c3d3f2');g.fillStyle=s;g.beginPath();g.ellipse(a,b,r,r*.65,0,0,TAU);g.fill();g.shadowColor='transparent';}
+ for(let i=0;i<8;i++)dot('#fff',px+rnd(-w,w)*1.2,py+rnd(-8,10),rnd(.6,1.8));};
+
+const heads=[['l',225,245,-.4],['l',580,235,.45],['s',405,185,.05],['s',240,400,-.25],['s',565,390,.25],['l',398,350,.1],['l',405,515,-.3]];
+for(const [,hx,hy] of heads)for(const [col,w,o] of [['#2c5a30',11,0],['#6d9b4c',3,-3]])line(col,w,400+(400-hx)*.25+o,855,400+o,640,hx+o,hy);
+for(let i=0;i<22;i++){const a=-1.55+i*3.1/21+rnd(-.08,.08);at(400+Math.sin(a)*60,550-Math.cos(a)*50,a,()=>petal(rnd(190,265),rnd(40,58),['#16361f','#356b37','#79a95a'],'#c4dc9a55'));}
+// baby's breath
+for(let i=0;i<26;i++){const a=rnd(-1.4,1.4),r=rnd(230,330),px=400+Math.sin(a)*r*.95,py=570-Math.cos(a)*r*1.25;
+ line('#6f8f5a',1.5,400,620,400,py+90,px,py);for(let k=0;k<7;k++){const u=px+rnd(-18,18),v=py+rnd(-18,18);line('#6f8f5a',1,px,py,px,v,u,v);dot('#fffdf4',u,v,rnd(3,5));dot('#d8d29a',u,v,1.2);}}
+
+for(const [t,hx,hy,r] of heads){at(hx,hy,r,()=>{g.scale(1,.93);
+ if(t==='s'){for(let l=0;l<3;l++){const n=24-l*3;for(let i=0;i<n;i++)at(0,0,i*TAU/n+l*.13+rnd(-.07,.07),()=>petal(rnd(112,128)-l*18,rnd(19,25),l<2?['#a94f05','#f09a0c','#ffc928']:['#b96006','#ffb514','#ffe56a'],'#a85a0055'));}
+  shade(14);dot('#33190a',0,0,52);g.shadowColor='transparent';
+  for(let i=1;i<260;i++){const a=i*2.39996,d=3.15*Math.sqrt(i);dot(i<70?'#4d3413':i<170?'#2b1406':'#6b3a12',Math.cos(a)*d,Math.sin(a)*d,2.7);dot(i>190?'#e0a52c':'#a9713388',Math.cos(a)*d-.7,Math.sin(a)*d-.8,1);}
+ }else{for(const l of [0,1])for(let i=0;i<3;i++)at(0,0,i*TAU/3+l*TAU/6,()=>{const len=l?122:132,w=l?54:38;petal(len,w,['#b7c96a','#e0577f','#f7a8c0','#fff6f8'],'#c2386266');
+   for(let k=0;k<22;k++)dot('#8f1f4ecc',rnd(-w,w)*.3,-rnd(18,len*.55),rnd(.8,2.4));});
+  for(let i=0;i<6;i++){const a=i*TAU/6+.4,ex=Math.cos(a)*rnd(45,65),ey=Math.sin(a)*rnd(45,65);line('#d6e79a',3,0,0,ex*.2,ey*.8,ex,ey);at(ex,ey,a,()=>{shade(4);g.fillStyle='#8a3512';g.beginPath();g.ellipse(0,0,4,10,0,0,TAU);g.fill();});}
+  dot('#a9c25a',0,0,9);}});
+ // snow resting on the upper petals
+ snow(hx+rnd(-20,5),hy-(t==='s'?88:78),rnd(30,40));snow(hx+rnd(45,70),hy-rnd(35,55),rnd(17,24));if(Math.random()<.6)snow(hx-rnd(60,80),hy-rnd(20,40),18);}
+
+// kraft paper wrap with creases
+const sheet=(pts,c1,c2)=>{const gr=g.createLinearGradient(180,500,620,860);gr.addColorStop(0,c1);gr.addColorStop(1,c2);g.fillStyle=gr;shade(16,6);
+ g.beginPath();g.moveTo(...pts[0]);g.quadraticCurveTo(...pts[1],...pts[2]);g.lineTo(...pts[3]);g.lineTo(...pts[4]);g.fill();g.shadowColor='transparent';};
+sheet([[170,495],[300,600],[410,635],[455,880],[345,880]],'#e3c9a0','#9c7a50');
+sheet([[635,490],[520,610],[385,640],[345,880],[458,878]],'#f0dab4','#aa875b');
+for(const [a,b] of [[200,530],[255,580],[590,525],[545,580],[320,620]])line('#7a5a3655',1.5,a,b,(a+400)/2,(b+760)/2,400,735);
+for(let i=0;i<700;i++){const v=rnd(660,870);dot(i%2?'#6b4a2533':'#fff3',400+rnd(-55,55),v,1);}
+// satin ribbon
+const satin=g.createLinearGradient(280,660,520,800);['#6e0c24','#d93a58','#8c1230','#c92c4c','#6e0c24'].forEach((s,i)=>satin.addColorStop(i/4,s));
+shade(8);g.fillStyle=satin;
+for(const s of [-1,1]){g.beginPath();g.moveTo(400,718);g.bezierCurveTo(400+s*70,650,400+s*150,690,400+s*105,742);g.bezierCurveTo(400+s*75,765,400+s*30,740,400,728);g.fill();
+ g.beginPath();g.moveTo(400,725);g.quadraticCurveTo(400+s*55,770,400+s*80,855);g.lineTo(400+s*55,842);g.lineTo(400+s*35,862);g.quadraticCurveTo(400+s*25,780,400,735);g.fill();}
+g.beginPath();g.ellipse(400,724,20,16,0,0,TAU);g.fill();g.shadowColor='transparent';
+snow(215,525,28);snow(590,522,30);snow(340,688,20);
+return c;}
+
+// snow that rises from the ground and spells out the message
+function makeWords(){const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.textBaseline='middle';
+const walk=document.createTreeWalker(hint,NodeFilter.SHOW_TEXT),r=document.createRange(),out=[];let n;
+while(n=walk.nextNode()){const st=getComputedStyle(n.parentElement);g.font=`${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;let i=0;
+ for(const ch of n.data){r.setStart(n,i);i+=ch.length;r.setEnd(n,i);const b=r.getBoundingClientRect();if(!b.width||!ch.trim())continue;
+  g.fillStyle=ch==='\u2764'?'#ff3b4e':st.color;g.fillText(ch,b.left,b.top+b.height/2);}}
+const d=g.getImageData(0,0,c.width,c.height).data;
+for(let y=0;y<c.height;y+=3)for(let X=0;X<c.width;X+=3){const k=(y*c.width+X)*4;if(d[k+3]>140)out.push({sx:X+rnd(-90,90),tx:X,ty:y,d:rnd(0,1.6),c:[d[k],d[k+1],d[k+2]]});}
+return out;}
+
+/* Enter: every bit of snow flies into the bouquet */
+function bloom(){if(mode!=='snow')return;mode='bloom';T=performance.now();roll=null;go.classList.remove('show');hint.style.opacity=0;
+art=makeArt();const data=art.getContext('2d').getImageData(0,0,800,900).data,[s,ox,oy]=lay();
+for(let j=0;j<900;j+=9)for(let i=0;i<800;i+=9){const k=(j*800+i)*4;if(data[k+3]<200)continue;
+ let sx,sy;const q=Math.random();
+ if(balls.length&&q<.25){const b=balls[Math.random()*balls.length|0];sx=b.x+rnd(-b.r,b.r);sy=b.y-rnd(0,b.r*2);}
+ else if(q<.8){sx=rnd(0,W);sy=rnd(surface(sx),H);}
+ else{const f=flakes[Math.random()*flakes.length|0];sx=f.x;sy=f.y;}
+ parts.push({sx,sy,tx:ox+i*s,ty:oy+j*s,d:rnd(0,1.6),w:rnd(-140,140),c:[data[k],data[k+1],data[k+2]]});}
+balls=[];pile=pile.map(()=>rnd(20,26));}
+
+function frame(now){const t=(now-T)/1000;x.clearRect(0,0,W,H);
+for(const f of flakes){f.y+=f.s*.06+.3;f.x+=Math.sin(now/900+f.p)*.5;f.a+=.008;
+ if(f.y>surface(f.x)&&(mode==='snow'||surface(f.x)>H-40)){const i=Math.round(f.x/STEP);for(let k=-3;k<=3;k++){const n=i+k;if(n>=0&&n<pile.length&&pile[n]<H*.2)pile[n]+=(4-Math.abs(k))*.5;}Object.assign(f,newFlake(true));}
+ else if(f.y>H+20)Object.assign(f,newFlake(true));
+ x.save();x.translate(f.x,f.y);x.rotate(f.a);x.globalAlpha=.45+f.s/45;x.drawImage(sprite,-f.s/2,-f.s/2,f.s,f.s);x.restore();}
+ const g=x.createLinearGradient(0,H*.75,0,H);g.addColorStop(0,'#fff');g.addColorStop(1,'#b9cbee');x.fillStyle=g;
+ x.beginPath();x.moveTo(0,H);pile.forEach((h,i)=>x.lineTo(i*STEP,H-h));x.lineTo(W+STEP,H);x.fill();
+if(mode==='snow'){
+ for(const b of balls){if(b!==roll){const floor=surface(b.x)+6;if(b.y<floor){b.v+=.5;b.y=Math.min(floor,b.y+b.v);}else{b.y=floor;b.v=0;}}else b.y=surface(b.x)+4;
+  x.save();x.translate(b.x,b.y-b.r);const s=x.createRadialGradient(-b.r*.35,-b.r*.35,1,0,0,b.r);s.addColorStop(0,'#fff');s.addColorStop(1,'#a9bde6');x.fillStyle=s;x.beginPath();x.arc(0,0,b.r,0,TAU);x.fill();
+  x.rotate(b.a);x.fillStyle='#8fa6d455';for(let i=1;i<6;i++){x.beginPath();x.arc(Math.cos(i*2.4)*b.r*i/7,Math.sin(i*2.4)*b.r*i/7,b.r*.07,0,TAU);x.fill();}x.restore();}
+ if(t>5)go.classList.add('show');
+}else{
+ const fade=Math.max(0,Math.min(1,(t-4.6)/1.8));
+ if(fade<1){x.globalAlpha=1-fade;for(const p of parts){let u=Math.max(0,Math.min(1,(t-p.d)/3));u=u*u*(3-2*u);
+  const m=Math.max(0,(u-.55)/.45),swirl=Math.sin(u*Math.PI)*p.w;
+  x.fillStyle=`rgb(${p.c.map(v=>255+(v-255)*m|0)})`;x.beginPath();x.arc(p.sx+(p.tx-p.sx)*u+swirl,p.sy+(p.ty-p.sy)*u,2+5*fit*m,0,TAU);x.fill();}}
+ x.globalAlpha=fade;x.shadowColor='#ffe9b0';x.shadowBlur=35;const [s,ox,oy]=lay();x.drawImage(art,ox,oy,800*s,900*s);x.shadowBlur=0;x.globalAlpha=1;
+ // the message rises together with the bouquet and finishes 0.3 s after it
+ const u0=t;
+ if(u0>0){if(!words){hint.style.transition='none';if(W>H*1.1)hint.classList.add('side');else hint.style.top='2%';
+   hint.innerHTML='A bouquet, grown from winter\njustt for uhhh <span class="name"><mark>Sunistha</mark> \u2764\ufe0f</span>';words=makeWords();}
+  const a=1-Math.max(0,Math.min(1,(u0-4.9)/1.8));
+  if(a>0){x.globalAlpha=a;for(const p of words){let u=Math.max(0,Math.min(1,(u0-p.d)/3.3));u=1-(1-u)**3;const sy=surface(p.sx);
+    x.fillStyle=`rgb(${p.c.map(v=>255+(v-255)*u|0)})`;x.fillRect(p.sx+(p.tx-p.sx)*u,sy+(p.ty-sy)*u,3,3);}x.globalAlpha=1;}
+  if(u0>5.9&&hint.style.opacity==0){hint.style.transition='';hint.style.opacity=1;if(W>H*1.1)go.style.left='23%';go.textContent='Let it snow again';go.classList.add('show');go.style.top='auto';go.style.bottom='calc(16px + env(safe-area-inset-bottom, 0px))';}}
+}
+requestAnimationFrame(frame);}
+
+function act(){if(mode==='snow')bloom();else if(go.classList.contains('show')){go.textContent='Press Enter';go.style.cssText='';hint.style.top='';reset();}}
+addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();act();}});
+go.addEventListener('click',act);
+addEventListener('resize',()=>{go.textContent='Press Enter';go.style.cssText='';hint.style.top='';resize();});
+resize();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
